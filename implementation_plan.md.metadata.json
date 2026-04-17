@@ -1,0 +1,7 @@
+{
+  "artifactType": "ARTIFACT_TYPE_IMPLEMENTATION_PLAN",
+  "summary": "Plan to switch the LLM backend from OpenAI to a locally hosted Open-Source LLM using Ollama in Docker Compose.",
+  "updatedAt": "2026-04-17T20:22:50.256851Z",
+  "version": "1",
+  "requestFeedback": true
+}

@@ -1,0 +1,65 @@
+Enterprise GenAI Platform - Company Policies Reference Document
+================================================================
+
+Employee Handbook - Bajaj Group Digital Division
+--------------------------------------------------
+
+### Section 1: Information Security Policy
+
+All employees must adhere to the following information security protocols:
+
+1. **Data Classification**: All data must be classified as Public, Internal, Confidential, or Restricted before storage or transmission.
+
+2. **Access Control**: Follow the principle of least privilege. Access to systems and data should be granted based on job requirements only.
+
+3. **Password Policy**:
+   - Minimum 12 characters
+   - Must include uppercase, lowercase, numbers, and special characters
+   - Must be changed every 90 days
+   - Must not reuse the last 12 passwords
+   - Multi-factor authentication (MFA) required for all systems
+
+4. **Incident Response**: Any suspected security incident must be reported to the IT Security team within 1 hour of discovery through the incident management portal.
+
+5. **Data Retention**: Personal customer data must be retained for no longer than required by business need or regulatory requirement. Default retention period is 7 years for financial records.
+
+### Section 2: AI/ML Model Governance
+
+The following governance framework applies to all AI/ML models deployed in production:
+
+1. **Model Registry**: All models must be registered in the central model registry before deployment. Registration includes model version, training data description, performance metrics, and bias assessment results.
+
+2. **Model Validation**: Independent model validation must be completed before production deployment:
+   - Performance testing on holdout datasets
+   - Fairness assessment across protected classes
+   - Stress testing under edge cases
+   - Explainability review
+
+3. **Monitoring Requirements**:
+   - Model performance must be monitored continuously
+   - Data drift detection must be implemented
+   - Concept drift alerts must trigger retraining workflows
+   - Monthly model performance reports to Model Governance Committee
+
+4. **Ethical AI Standards**:
+   - Models must not discriminate based on race, gender, age, or other protected characteristics
+   - Decisions affecting customers must be explainable
+   - Regular bias audits must be conducted quarterly
+
+### Section 3: Cloud and Infrastructure
+
+1. **Approved Cloud Providers**: AWS, Azure (primary providers for Bajaj VPC deployment)
+2. **Container Standards**: All services must be containerized using Docker with multi-stage builds
+3. **Kubernetes**: Production deployments must use Kubernetes (OCP preferred)
+4. **Service Mesh**: Istio for inter-service communication
+5. **Monitoring**: Prometheus + Grafana for metrics, ELK stack for logging
+
+### Section 4: Development Standards
+
+1. **Version Control**: Git with trunk-based development
+2. **Code Review**: All changes require at least two approvals
+3. **Testing**: Minimum 80% code coverage for unit tests
+4. **CI/CD**: All deployments through automated pipelines
+5. **Documentation**: API documentation using OpenAPI/Swagger
+
+This document is for internal reference only and should not be shared outside the organization.

@@ -1,0 +1,216 @@
+# ============================================================
+# Enterprise GenAI Platform - Docker Compose Orchestration
+# ============================================================
+# Usage: docker-compose up --build
+# ============================================================
+
+version: "3.9"
+
+services:
+  # --------------------------------------------------------
+  # Infrastructure: PostgreSQL with pgvector
+  # --------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: genai-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-genai_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-genai_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-supersecretpassword}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/db-init.sql:/docker-entrypoint-initdb.d/01-init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-genai_admin} -d ${POSTGRES_DB:-genai_platform}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - genai-network
+
+  # --------------------------------------------------------
+  # Infrastructure: Redis Cache
+  # --------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: genai-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - genai-network
+
+  # --------------------------------------------------------
+  # Embedding Service
+  # --------------------------------------------------------
+  embedding-service:
+    build:
+      context: ./backend
+      dockerfile: embedding-service/Dockerfile
+    container_name: genai-embedding-service
+    environment:
+      - SERVICE_NAME=embedding-service
+      - APP_ENV=${APP_ENV:-development}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - EMBEDDING_MODEL_NAME=${EMBEDDING_MODEL_NAME:-all-MiniLM-L6-v2}
+      - EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-sentence-transformers}
+      - EMBEDDING_DIMENSION=${EMBEDDING_DIMENSION:-384}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+    ports:
+      - "8003:8003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - genai-network
+    restart: unless-stopped
+
+  # --------------------------------------------------------
+  # Guardrails Service
+  # --------------------------------------------------------
+  guardrails-service:
+    build:
+      context: ./backend
+      dockerfile: guardrails-service/Dockerfile
+    container_name: genai-guardrails-service
+    environment:
+      - SERVICE_NAME=guardrails-service
+      - APP_ENV=${APP_ENV:-development}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - genai-network
+    restart: unless-stopped
+
+  # --------------------------------------------------------
+  # RAG Service
+  # --------------------------------------------------------
+  rag-service:
+    build:
+      context: ./backend
+      dockerfile: rag-service/Dockerfile
+    container_name: genai-rag-service
+    environment:
+      - SERVICE_NAME=rag-service
+      - APP_ENV=${APP_ENV:-development}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-genai_platform}
+      - POSTGRES_USER=${POSTGRES_USER:-genai_admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-supersecretpassword}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - EMBEDDING_SERVICE_URL=http://embedding-service:8003
+      - RAG_CHUNK_SIZE=${RAG_CHUNK_SIZE:-512}
+      - RAG_CHUNK_OVERLAP=${RAG_CHUNK_OVERLAP:-50}
+      - RAG_TOP_K=${RAG_TOP_K:-5}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      embedding-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - genai-network
+    restart: unless-stopped
+
+  # --------------------------------------------------------
+  # LLM Gateway (main API)
+  # --------------------------------------------------------
+  llm-gateway:
+    build:
+      context: ./backend
+      dockerfile: llm-gateway/Dockerfile
+    container_name: genai-llm-gateway
+    environment:
+      - SERVICE_NAME=llm-gateway
+      - APP_ENV=${APP_ENV:-development}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-genai_platform}
+      - POSTGRES_USER=${POSTGRES_USER:-genai_admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-supersecretpassword}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - GUARDRAILS_SERVICE_URL=http://guardrails-service:8001
+      - RAG_SERVICE_URL=http://rag-service:8002
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-ollama}
+      - OPENAI_API_BASE=${OPENAI_API_BASE:-http://ollama:11434/v1}
+      - OPENAI_MODEL_NAME=${OPENAI_MODEL_NAME:-llama3.2}
+      - OPENAI_MAX_TOKENS=${OPENAI_MAX_TOKENS:-4096}
+      - OPENAI_TEMPERATURE=${OPENAI_TEMPERATURE:-0.7}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      guardrails-service:
+        condition: service_started
+      rag-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - genai-network
+    restart: unless-stopped
+
+  # --------------------------------------------------------
+  # Frontend: Angular Chat UI (served via Nginx)
+  # --------------------------------------------------------
+  chat-ui:
+    build:
+      context: ./frontend/chat-ui
+      dockerfile: Dockerfile
+    container_name: genai-chat-ui
+    ports:
+      - "4200:80"
+    depends_on:
+      - llm-gateway
+    networks:
+      - genai-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  genai-network:
+    driver: bridge

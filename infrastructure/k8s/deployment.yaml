@@ -1,0 +1,470 @@
+# ============================================================
+# Enterprise GenAI Platform - Kubernetes Namespace
+# ============================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: genai-platform
+  labels:
+    app.kubernetes.io/part-of: genai-platform
+---
+# ============================================================
+# ConfigMap: Shared Environment Variables
+# ============================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: genai-config
+  namespace: genai-platform
+data:
+  APP_ENV: "production"
+  LOG_LEVEL: "INFO"
+  POSTGRES_HOST: "postgres-service"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "genai_platform"
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  EMBEDDING_SERVICE_URL: "http://embedding-service:8003"
+  GUARDRAILS_SERVICE_URL: "http://guardrails-service:8001"
+  RAG_SERVICE_URL: "http://rag-service:8002"
+  EMBEDDING_MODEL_NAME: "all-MiniLM-L6-v2"
+  EMBEDDING_DIMENSION: "384"
+  RAG_CHUNK_SIZE: "512"
+  RAG_CHUNK_OVERLAP: "50"
+  RAG_TOP_K: "5"
+  OPENAI_MODEL_NAME: "gpt-4o-mini"
+  OPENAI_MAX_TOKENS: "2048"
+  OPENAI_TEMPERATURE: "0.7"
+---
+# ============================================================
+# Secret: Sensitive Configuration
+# ============================================================
+apiVersion: v1
+kind: Secret
+metadata:
+  name: genai-secrets
+  namespace: genai-platform
+type: Opaque
+stringData:
+  POSTGRES_USER: "genai_admin"
+  POSTGRES_PASSWORD: "CHANGE_ME_IN_PRODUCTION"
+  JWT_SECRET_KEY: "CHANGE_ME_USE_OPENSSL_RAND_HEX_32"
+  OPENAI_API_KEY: "sk-your-key-here"
+  OPENAI_API_BASE: "https://api.openai.com/v1"
+---
+# ============================================================
+# PostgreSQL Deployment
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: genai-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: genai-secrets
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: genai-config
+                  key: POSTGRES_DB
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+            - name: init-scripts
+              mountPath: /docker-entrypoint-initdb.d
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+      volumes:
+        - name: postgres-data
+          persistentVolumeClaim:
+            claimName: postgres-pvc
+        - name: init-scripts
+          configMap:
+            name: db-init-scripts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-service
+  namespace: genai-platform
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: genai-platform
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+# ============================================================
+# Redis Deployment
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: genai-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-service
+  namespace: genai-platform
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+# ============================================================
+# Embedding Service Deployment
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embedding-service
+  namespace: genai-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: embedding-service
+  template:
+    metadata:
+      labels:
+        app: embedding-service
+    spec:
+      containers:
+        - name: embedding-service
+          image: genai-platform/embedding-service:latest
+          ports:
+            - containerPort: 8003
+          envFrom:
+            - configMapRef:
+                name: genai-config
+            - secretRef:
+                name: genai-secrets
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
+              memory: "2Gi"
+              cpu: "2000m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 60
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: embedding-service
+  namespace: genai-platform
+spec:
+  selector:
+    app: embedding-service
+  ports:
+    - port: 8003
+      targetPort: 8003
+---
+# ============================================================
+# Guardrails Service Deployment
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guardrails-service
+  namespace: genai-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: guardrails-service
+  template:
+    metadata:
+      labels:
+        app: guardrails-service
+    spec:
+      containers:
+        - name: guardrails-service
+          image: genai-platform/guardrails-service:latest
+          ports:
+            - containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: genai-config
+            - secretRef:
+                name: genai-secrets
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 15
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guardrails-service
+  namespace: genai-platform
+spec:
+  selector:
+    app: guardrails-service
+  ports:
+    - port: 8001
+      targetPort: 8001
+---
+# ============================================================
+# RAG Service Deployment
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-service
+  namespace: genai-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: rag-service
+  template:
+    metadata:
+      labels:
+        app: rag-service
+    spec:
+      containers:
+        - name: rag-service
+          image: genai-platform/rag-service:latest
+          ports:
+            - containerPort: 8002
+          envFrom:
+            - configMapRef:
+                name: genai-config
+            - secretRef:
+                name: genai-secrets
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            initialDelaySeconds: 30
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-service
+  namespace: genai-platform
+spec:
+  selector:
+    app: rag-service
+  ports:
+    - port: 8002
+      targetPort: 8002
+---
+# ============================================================
+# LLM Gateway Deployment
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-gateway
+  namespace: genai-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: llm-gateway
+  template:
+    metadata:
+      labels:
+        app: llm-gateway
+    spec:
+      containers:
+        - name: llm-gateway
+          image: genai-platform/llm-gateway:latest
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: genai-config
+            - secretRef:
+                name: genai-secrets
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-gateway
+  namespace: genai-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: llm-gateway
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+# ============================================================
+# Chat UI Deployment
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-ui
+  namespace: genai-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: chat-ui
+  template:
+    metadata:
+      labels:
+        app: chat-ui
+    spec:
+      containers:
+        - name: chat-ui
+          image: genai-platform/chat-ui:latest
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "250m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-ui
+  namespace: genai-platform
+spec:
+  type: LoadBalancer
+  selector:
+    app: chat-ui
+  ports:
+    - port: 80
+      targetPort: 80
+---
+# ============================================================
+# Ingress (for OCP / Nginx Ingress Controller)
+# ============================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: genai-ingress
+  namespace: genai-platform
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+spec:
+  rules:
+    - host: genai.bajaj.internal
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: llm-gateway
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: chat-ui
+                port:
+                  number: 80

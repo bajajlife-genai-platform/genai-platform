@@ -1,0 +1,123 @@
+# Enterprise GenAI Platform Implementation Plan
+
+This document outlines the architecture and phased implementation strategy for the enterprise-grade GenAI platform.
+
+## Goal
+Build a modular, microservices-based GenAI platform featuring an API Gateway, RAG Orchestration, Embedding generation, a Guardrails safety layer, and a modern Angular frontend with ChatGPT-style functionality. The system will be containerized using Docker and orchestrated via Docker Compose for local development, with Kubernetes readiness built-in.
+
+## Architecture Overview
+
+The system will be composed of the following core services:
+
+1. **LLM Gateway Service (FastAPI - Port 8000)**: Central routing layer connecting the UI to the AI services. Responsible for orchestrating the flow: User Request → Input Guardrails → RAG Retrieval → LLM Call → Output Guardrails.
+2. **Guardrails Service (FastAPI - Port 8001)**: Safety layer exposing `/validate-input` and `/validate-output` endpoints using regex and config-based policy engines (with interfaces ready for NeMo Guardrails).
+3. **RAG Service (FastAPI - Port 8002)**: Orchestration layer handling document ingestion (`/ingest-documents`), chunking, vector storage retrieval, and semantic search via LangChain.
+4. **Embedding Service (FastAPI - Port 8003)**: Dedicated service for vectorizing text via `SentenceTransformers` (defaulting to a fast embedding model for local testing) with fallback support.
+5. **Frontend UI (Angular - Port 4200)**: Premium, responsive web app featuring a chat interface, streaming token responses, configuration toggles (model selection, guardrails), and document uploading.
+6. **Infrastructure**: PostgreSQL with `pgvector` for vector and metadata storage, and Redis for caching.
+
+## User Review Required
+
+> [!IMPORTANT]
+> **Workspace Creation**: A new workspace will be created at `C:\Users\mayur\.gemini\antigravity\scratch\genai-platform`. I recommend setting this as your active workspace after the scaffolding is complete.
+>
+> **Angular Version**: The plan assumes the use of the latest Angular stable version (Angular 18) using standalone components for the frontend. Please confirm if you have any strict version requirements.
+> 
+> **NeMo Guardrails**: Full NeMo guardrails installation can be extremely heavy and hardware-dependent. The initial implementation will provide a robust structural interface and regex/policy-based engine that mirrors NeMo's API, allowing you to drop in NeMo effortlessly in your true production environment without bloating the local Docker setup. Is this acceptable?
+> 
+> **LLM Provider**: For the LLM backend, I will implement an OpenAI-compatible interface. You will need to provide an `OPENAI_API_KEY` in the `.env` file, or update the base URL to point to a local `vLLM` instance. 
+
+## Proposed Changes
+
+---
+
+### Infrastructure & DevOps
+
+#### [NEW] `docker-compose.yml`
+Local orchestration for all microservices, Postgres (pgvector), and Redis.
+
+#### [NEW] `k8s/`
+Basic Kubernetes deployment and service manifests for OCP/VM deployment readiness.
+
+#### [NEW] `scripts/db-init.sql`
+Postgres initialization scripts to enable `pgvector` and create necessary tables for vectors and metadata.
+
+#### [NEW] `.github/workflows/ci-cd.yml`
+GitHub Actions pipeline for building, linting, testing, and simulating a container push.
+
+---
+
+### Shared Utilities
+Contains common models, logging setups, and error handlers to keep microservices DRY.
+
+#### [NEW] `backend/shared-utils/logger.py`
+Standardized JSON logger.
+#### [NEW] `backend/shared-utils/auth.py`
+Basic JWT validation middleware.
+
+---
+
+### Embedding Service (Python/FastAPI)
+
+#### [NEW] `backend/embedding-service/main.py`
+Exposes `/generate-embeddings`.
+#### [NEW] `backend/embedding-service/service.py`
+Integrates `sentence-transformers` for embedding generation.
+#### [NEW] `backend/embedding-service/Dockerfile` & `requirements.txt`
+
+---
+
+### Guardrails Service (Python/FastAPI)
+
+#### [NEW] `backend/guardrails-service/main.py`
+Exposes `/validate-input` and `/validate-output`.
+#### [NEW] `backend/guardrails-service/engine.py`
+Config-driven policy engine to block toxic content, PII, and handle topic restriction.
+#### [NEW] `backend/guardrails-service/Dockerfile` & `requirements.txt`
+
+---
+
+### RAG Service (Python/FastAPI)
+
+#### [NEW] `backend/rag-service/main.py`
+Exposes `/ingest-documents` and `/query`.
+#### [NEW] `backend/rag-service/ingestion.py`
+LangChain document loaders, splitters (configurable chunk size/overlap).
+#### [NEW] `backend/rag-service/retriever.py`
+Interacts with Postgres `pgvector` for similarity search and formatting context.
+#### [NEW] `backend/rag-service/Dockerfile` & `requirements.txt`
+
+---
+
+### LLM Gateway Service (Python/FastAPI)
+
+#### [NEW] `backend/llm-gateway/main.py`
+Exposes `/chat` (WebSocket/SSE for streaming) and `/health`.
+#### [NEW] `backend/llm-gateway/orchestrator.py`
+Handles the core operational loop: Check Input Guardrails → Call RAG for context → Call OpenAI API → Check Output Guardrails → Stream back to client.
+#### [NEW] `backend/llm-gateway/Dockerfile` & `requirements.txt`
+
+---
+
+### Frontend UI (Angular)
+
+#### [NEW] `frontend/chat-ui/`
+Standard Angular project created via CLI.
+- **Components**: ChatWindow, DocumentUpload, Sidebar, SettingsPanel.
+- **Services**: ApiService (for REST and SSE/WebSockets).
+- **Styles**: Glassmorphic, modern CSS with dynamic variables and animations.
+#### [NEW] `frontend/chat-ui/Dockerfile`
+
+---
+
+## Verification Plan
+
+### Automated Tests
+- `pytest` suites will be added to the Python microservices to verify core logic (e.g., verifying RAG chunking, testing guardrail blocks).
+
+### Manual Verification
+- Execute `docker-compose up --build`.
+- Access the Angular UI locally.
+- Upload a sample unstructured text document via the UI.
+- Toggle "Enable RAG" and "Enable Guardrails" and send a prompt.
+- Verify streaming response and expected guardrail intervention on "banned" topics.

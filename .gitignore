@@ -1,0 +1,15 @@
+# Ignore
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.env
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+*.log
+postgres_data/
+redis_data/
+.angular/

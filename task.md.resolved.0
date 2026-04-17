@@ -1,0 +1,31 @@
+# Enterprise GenAI Platform - Task Tracker
+
+## Phase 1: Foundation
+- [/] Project directory structure
+- [ ] Shared utilities (logger, auth, models)
+- [ ] Database init scripts
+
+## Phase 2: Backend Microservices
+- [ ] Embedding Service
+- [ ] Guardrails Service
+- [ ] RAG Service
+- [ ] LLM Gateway Service
+
+## Phase 3: Infrastructure
+- [ ] Dockerfiles for each service
+- [ ] docker-compose.yml
+- [ ] .env configuration
+- [ ] Kubernetes manifests
+
+## Phase 4: Frontend
+- [ ] Angular Chat UI application
+
+## Phase 5: DevOps & Testing
+- [ ] GitHub Actions CI/CD
+- [ ] Sample data & test scripts
+- [ ] Postman/curl collection
+- [ ] Unit tests
+
+## Phase 6: Verification
+- [ ] docker-compose up --build
+- [ ] End-to-end walkthrough
